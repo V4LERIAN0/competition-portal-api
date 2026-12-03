@@ -30,6 +30,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.wodnsivar.competitionportal.liftmas.LiftmasRules;
+import com.wodnsivar.competitionportal.score.repository.CompetitionScoreRepository;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,6 +50,7 @@ import java.util.stream.Collectors;
 @Transactional
 public class HeatGenerationService {
     private final HeatService heatService;
+    private final CompetitionScoreRepository scores;
     private final CompetitionHeatRepository heatRepository;
     private final CompetitionHeatAthleteRepository assignmentRepository;
     private final CompetitionAthleteRepository athleteRepository;
@@ -57,15 +60,13 @@ public class HeatGenerationService {
     private final OverallLeaderboardService overallLeaderboardService;
 
     public List<HeatResponse> generate(Long eventId, GenerateHeatsRequest request) {
-        CompetitionEvent event = heatService.findEvent(eventId);
+        CompetitionEvent event = heatService.lockEvent(eventId);
         validateSeedingRequest(event, request);
 
-        List<CategorySchedule> categorySchedules = resolveCategorySchedules(event, request.categorySchedules());
+        List<CategorySchedule> categorySchedules = resolveCategorySchedules(event, request.categorySchedules(), request.capacity());
         validateCategoriesDoNotAlreadyHaveHeats(eventId, categorySchedules);
 
-        // Cancelled rows created by an older version have no historical value and
-        // must not reserve heat names/numbers.
-        heatRepository.deleteByEventIdAndStatus(eventId, HeatStatus.CANCELLED);
+        if (!LiftmasRules.isAmrap(event)) heatRepository.deleteByEventIdAndStatus(eventId, HeatStatus.CANCELLED);
 
         Map<Long, CompetitionAthlete> eligibleAthletes = eligibleAthletesById(event);
         Map<Long, Integer> standingByAthleteId = standings(event, request);
@@ -81,13 +82,21 @@ public class HeatGenerationService {
                         "No eligible athletes were found for category " + categorySchedule.category().getName() + ".");
             }
 
+            if (LiftmasRules.isAmrap(event)) {
+                var missing = categoryAthletes.stream().filter(a -> !standingByAthleteId.containsKey(a.getId()))
+                        .map(CompetitionAthlete::getFullName).sorted().toList();
+                if (!missing.isEmpty()) throw new BadRequestException("Falta el resultado del WOD 1: " + String.join(", ", missing));
+                if (scores.existsByEventIdAndAthleteCategoryId(eventId, categorySchedule.category().getId()))
+                    throw new ConflictException("La división ya tiene resultados en WOD 2.");
+            }
+
             List<CompetitionAthlete> seededAthletes = seedAthletes(
                     categoryAthletes,
                     categorySchedule.category().getId(),
                     request,
                     standingByAthleteId
             );
-            List<List<CompetitionAthlete>> groups = balancedGroups(seededAthletes, request.capacity());
+            List<List<CompetitionAthlete>> groups = balancedGroups(seededAthletes, categorySchedule.capacity());
 
             for (int categoryHeatIndex = 0; categoryHeatIndex < groups.size(); categoryHeatIndex++) {
                 CompetitionHeat heat = createHeat(
@@ -111,7 +120,7 @@ public class HeatGenerationService {
      * categories isolated and schedules the category blocks sequentially.
      */
     public List<HeatResponse> generateRandom(Long eventId, GenerateRandomHeatsRequest request) {
-        CompetitionEvent event = heatService.findEvent(eventId);
+        CompetitionEvent event = heatService.lockEvent(eventId);
         List<CompetitionCategory> categories = request.categoryId() == null
                 ? categoryRepository.findByCompetitionIdAndActiveTrueOrderByDisplayOrderAscNameAsc(
                         event.getCompetition().getId())
@@ -146,6 +155,14 @@ public class HeatGenerationService {
     }
 
     private void validateSeedingRequest(CompetitionEvent event, GenerateHeatsRequest request) {
+        if (LiftmasRules.isAmrap(event)) {
+            if (request.seedingMode() != HeatSeedingMode.EVENT_STANDINGS || request.sourceEventId() == null)
+                throw new BadRequestException("La siembra de Liftmas requiere la clasificación del WOD 1.");
+            var source = heatService.findEvent(request.sourceEventId());
+            if (!source.getCompetition().getId().equals(event.getCompetition().getId())
+                    || !LiftmasRules.LIFT.equals(source.getEventCode()))
+                throw new BadRequestException("Selecciona el WOD 1 de Liftmas.");
+        }
         if (request.seedingMode() == HeatSeedingMode.EVENT_STANDINGS) {
             if (request.sourceEventId() == null) {
                 throw new BadRequestException("A source event is required for event-standings seeding.");
@@ -158,15 +175,15 @@ public class HeatGenerationService {
 
     private List<CategorySchedule> resolveCategorySchedules(
             CompetitionEvent event,
-            List<HeatCategoryScheduleRequest> requestedSchedules
+            List<HeatCategoryScheduleRequest> requestedSchedules, int defaultCapacity
     ) {
         Set<Long> categoryIds = new HashSet<>();
-        Map<Long, LocalDateTime> firstTimeByCategory = new HashMap<>();
+        Map<Long, HeatCategoryScheduleRequest> schedules = new HashMap<>();
         for (HeatCategoryScheduleRequest schedule : requestedSchedules) {
             if (!categoryIds.add(schedule.categoryId())) {
                 throw new BadRequestException("Each category can only be selected once for heat generation.");
             }
-            firstTimeByCategory.put(schedule.categoryId(), schedule.firstHeatTime());
+            schedules.put(schedule.categoryId(), schedule);
         }
 
         List<CompetitionCategory> categories = categoryRepository.findAllById(categoryIds);
@@ -184,7 +201,8 @@ public class HeatGenerationService {
 
         return categories.stream()
                 .sorted(categoryOrder())
-                .map(category -> new CategorySchedule(category, firstTimeByCategory.get(category.getId())))
+                .map(category -> new CategorySchedule(category, schedules.get(category.getId()).firstHeatTime(),
+                        java.util.Objects.requireNonNullElse(schedules.get(category.getId()).capacity(), defaultCapacity)))
                 .toList();
     }
 
@@ -322,7 +340,7 @@ public class HeatGenerationService {
                 .heatNumber(heatNumber)
                 .scheduledTime(scheduledTime)
                 .status(HeatStatus.SCHEDULED)
-                .capacity(request.capacity())
+                .capacity(categorySchedule.capacity())
                 .displayOrder(heatNumber)
                 .publicVisible(Boolean.TRUE.equals(request.publicVisible()))
                 .build();
@@ -361,7 +379,7 @@ public class HeatGenerationService {
 
     private record CategorySchedule(
             CompetitionCategory category,
-            LocalDateTime firstHeatTime
+            LocalDateTime firstHeatTime, int capacity
     ) {
     }
 }

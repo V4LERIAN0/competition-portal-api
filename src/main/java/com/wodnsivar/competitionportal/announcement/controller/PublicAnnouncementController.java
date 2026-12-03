@@ -18,11 +18,11 @@ public class PublicAnnouncementController {
 
   @GetMapping("/api/athlete/me/announcements")
   public List<AnnouncementResponse> athlete() {
-    return announcements.mine(false);
+    return announcements.mine(false, null);
   }
 
   @GetMapping("/api/judge/announcements")
-  public List<AnnouncementResponse> judge() {
-    return announcements.mine(true);
+  public List<AnnouncementResponse> judge(@RequestParam(required = false) Long competitionId) {
+    return announcements.mine(true, competitionId);
   }
 }

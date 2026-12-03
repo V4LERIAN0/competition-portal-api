@@ -1,5 +1,7 @@
 # Competition Portal API
 
+**Liftmas · 5 de diciembre de 2026** — [Revisión local, operaciones y configuración](docs/liftmas.md).
+
 Spring Boot REST API for operating reusable functional-fitness competitions. The first implementation is branded as **SIVARFEST**, while the domain model remains competition-agnostic for future events.
 
 ## Current scope

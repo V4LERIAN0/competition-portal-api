@@ -37,7 +37,7 @@ public class HeatService {
     private final EventEligibilityService eventEligibility;
 
     public HeatResponse createHeat(Long eventId, HeatCreateRequest request) {
-        CompetitionEvent event = findEvent(eventId);
+        CompetitionEvent event = lockEvent(eventId);
         deleteCancelledHeatUsingNumber(eventId, request.heatNumber());
         validateUniqueHeatNumber(eventId, request.heatNumber(), null);
         HeatStatus status = defaultIfNull(request.status(), HeatStatus.SCHEDULED);
@@ -66,6 +66,7 @@ public class HeatService {
     public HeatResponse getHeat(Long heatId) { return toResponse(findHeat(heatId)); }
 
     public HeatResponse updateHeat(Long heatId, HeatUpdateRequest request) {
+        eventRepository.lockByHeat(heatId);
         CompetitionHeat heat = findHeat(heatId);
         validatePersistedStatus(request.status());
         validateUniqueHeatNumber(heat.getEvent().getId(), request.heatNumber(), heatId);
@@ -89,10 +90,12 @@ public class HeatService {
     }
 
     public void cancelHeat(Long heatId) {
+        eventRepository.lockByHeat(heatId);
         heatRepository.delete(findHeat(heatId));
     }
 
     public HeatResponse assignAthlete(Long heatId, HeatAssignmentRequest request) {
+        eventRepository.lockByHeat(heatId);
         CompetitionHeat heat = findHeat(heatId);
         CompetitionAthlete athlete = athleteRepository.findById(request.athleteId())
                 .orElseThrow(() -> new ResourceNotFoundException("Athlete not found with id: " + request.athleteId()));
@@ -111,6 +114,7 @@ public class HeatService {
     }
 
     public HeatResponse updateAssignment(Long assignmentId, HeatAssignmentRequest request) {
+        eventRepository.lockByAssignment(assignmentId);
         CompetitionHeatAthlete assignment = findAssignment(assignmentId);
         CompetitionHeat heat = assignment.getHeat();
         CompetitionAthlete athlete = athleteRepository.findById(request.athleteId())
@@ -124,6 +128,7 @@ public class HeatService {
     }
 
     public void removeAssignment(Long assignmentId) {
+        eventRepository.lockByAssignment(assignmentId);
         assignmentRepository.delete(findAssignment(assignmentId));
     }
 
@@ -140,6 +145,10 @@ public class HeatService {
                 .findByCompetitionIdAndPublicVisibleTrueAndStatusNotOrderByScheduledTimeAscHeatNumberAsc(
                         competition.getId(), HeatStatus.CANCELLED)
                 .stream().map(this::toResponse).toList();
+    }
+
+    CompetitionEvent lockEvent(Long id) {
+        return eventRepository.lockEvent(id).orElseThrow(() -> new ResourceNotFoundException("WOD inexistente."));
     }
 
     CompetitionEvent findEvent(Long eventId) {

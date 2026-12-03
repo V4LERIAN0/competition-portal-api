@@ -1,5 +1,6 @@
 package com.wodnsivar.competitionportal.leaderboard.service;
 
+import com.wodnsivar.competitionportal.liftmas.LiftmasRules;
 import com.wodnsivar.competitionportal.athlete.entity.CompetitionAthlete;
 import com.wodnsivar.competitionportal.athlete.repository.CompetitionAthleteRepository;
 import com.wodnsivar.competitionportal.category.entity.CompetitionCategory;
@@ -163,7 +164,9 @@ public class OverallLeaderboardService {
                 competition.getId(),
                 competition.getName(),
                 competition.getSlug(),
-                eventRankingService.leaderboardStatus(scores),
+                eventRankingService.leaderboardStatus(scores, LiftmasRules.SLUG.equals(competition.getSlug())
+                        && categoryBoards.stream().flatMap(c -> c.rows().stream())
+                        .anyMatch(row -> row.scoredEvents() < row.totalEvents())),
                 latestUpdate(competition, events, scores),
                 eventSummaries,
                 categoryBoards

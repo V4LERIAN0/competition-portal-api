@@ -70,7 +70,7 @@ public class AnnouncementService {
   }
 
   @Transactional(readOnly = true)
-  public List<AnnouncementResponse> mine(boolean judge) {
+  public List<AnnouncementResponse> mine(boolean judge, Long expectedCompetition) {
     Long user = SecurityUtils.getCurrentUserIdOrThrow();
     Long competitionId;
     if (judge) {
@@ -88,6 +88,7 @@ public class AnnouncementService {
               .getCompetition()
               .getId();
     }
+    if (expectedCompetition != null && !expectedCompetition.equals(competitionId)) return List.of();
     return visible(competitionId, judge ? Audience.JUDGES : Audience.ATHLETES);
   }
 

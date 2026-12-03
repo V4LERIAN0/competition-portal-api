@@ -41,5 +41,6 @@ public record ScoreResponse(
         Instant lockedAt,
         String rejectionReason,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        long revision
 ) {}

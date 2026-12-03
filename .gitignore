@@ -38,4 +38,4 @@ src/main/resources/application-dev.properties
 .env.*
 
 # Local/runtime files
-uploads/
+uploads//.liftmas-review/

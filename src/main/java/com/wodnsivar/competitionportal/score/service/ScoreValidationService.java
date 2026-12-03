@@ -1,5 +1,6 @@
 package com.wodnsivar.competitionportal.score.service;
 
+import com.wodnsivar.competitionportal.liftmas.LiftmasRules;
 import com.wodnsivar.competitionportal.common.exception.BadRequestException;
 import com.wodnsivar.competitionportal.enums.ScoreType;
 import com.wodnsivar.competitionportal.enums.TiebreakType;
@@ -53,6 +54,10 @@ public class ScoreValidationService {
             );
         }
 
+        if (LiftmasRules.isAmrap(event) && request.tiebreakValue() != null
+                && (request.reps() < LiftmasRules.SECOND_ROUND_REPS || request.tiebreakValue().signum() <= 0)) {
+            throw new BadRequestException("El tiempo debe ser positivo y solo aplica desde 52 repeticiones.");
+        }
         if (type == TiebreakType.TIME && request.tiebreakValue() != null) {
             if (request.tiebreakValue().stripTrailingZeros().scale() > 0) {
                 throw new BadRequestException(

@@ -43,6 +43,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class HeatGenerationServiceTest {
 
+    @Mock private com.wodnsivar.competitionportal.score.repository.CompetitionScoreRepository scores;
     @Mock private HeatService heatService;
     @Mock private CompetitionHeatRepository heatRepository;
     @Mock private CompetitionHeatAthleteRepository assignmentRepository;
@@ -59,7 +60,7 @@ class HeatGenerationServiceTest {
     @BeforeEach
     void setUp() {
         generationService = new HeatGenerationService(
-                heatService,
+                heatService, scores,
                 heatRepository,
                 assignmentRepository,
                 athleteRepository,
@@ -167,7 +168,7 @@ class HeatGenerationServiceTest {
     }
 
     private void stubGenerationDefaults() {
-        when(heatService.findEvent(2L)).thenReturn(event);
+        when(heatService.lockEvent(2L)).thenReturn(event);
         when(heatRepository.save(any(CompetitionHeat.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(eventEligibility.explicitlyEligibleAthleteIds(event)).thenReturn(null);

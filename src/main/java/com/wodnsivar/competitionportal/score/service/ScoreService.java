@@ -1,5 +1,6 @@
 package com.wodnsivar.competitionportal.score.service;
 
+import com.wodnsivar.competitionportal.liftmas.LiftmasRules;
 import com.wodnsivar.competitionportal.athlete.entity.CompetitionAthlete;
 import com.wodnsivar.competitionportal.athlete.repository.CompetitionAthleteRepository;
 import com.wodnsivar.competitionportal.auth.security.SecurityUtils;
@@ -47,6 +48,7 @@ public class ScoreService {
 
     public ScoreResponse judgeUpsert(Long assignmentId, ScoreEntryRequest request) {
         UserPrincipal principal = SecurityUtils.getCurrentUserOrThrow();
+        events.lockByJudgeAssignment(assignmentId);
         CompetitionJudgeAssignment assignment = judgeAssignments
                 .findOwnedAssignment(assignmentId, principal.getId())
                 .orElseThrow(() -> new ForbiddenException("You may only score your own assigned heat positions."));
@@ -130,6 +132,9 @@ public class ScoreService {
     }
 
     public ScoreResponse publish(Long id) {
+        events.lockByScore(id);
+        var current = findScore(id);
+        if (LiftmasRules.isAmrap(current.getEvent())) ensurePublishable(current);
         CompetitionScore score = transitionEntity(id, ScoreStatus.PUBLISHED, ScoreAuditAction.PUBLISHED,
                 null, List.of(ScoreStatus.VALIDATED));
         score.setPublishedBy(currentUser());
@@ -183,6 +188,7 @@ public class ScoreService {
 
     private CompetitionScore transitionEntity(Long id, ScoreStatus next, ScoreAuditAction action,
                                               String reason, List<ScoreStatus> allowed) {
+        events.lockByScore(id);
         CompetitionScore score = findScore(id);
         if (!allowed.contains(score.getStatus())) {
             throw new ConflictException("Score cannot move from " + score.getStatus() + " to " + next + ".");
@@ -199,6 +205,17 @@ public class ScoreService {
         CompetitionScore saved = scores.save(score);
         record(saved, action, actor, previous, next, reason);
         return saved;
+    }
+
+    void ensurePublishable(CompetitionScore score) {
+        var event = score.getEvent();
+        var entry = new ScoreEntryRequest(score.getCompleted(), score.getScoreSeconds(), score.getReps(),
+                score.getWeightValue(), score.getPointsValue(), score.getCustomValue(), score.getTiebreakValue(), score.getNotes());
+        validation.validate(event, eventConfigurations.resolve(event, score.getAthlete().getCategory()), entry);
+        if (LiftmasRules.isAmrap(event)
+                && score.getReps() >= LiftmasRules.SECOND_ROUND_REPS
+                && score.getTiebreakValue() == null)
+            throw new BadRequestException("Falta el tiempo de la segunda ronda. Confirmar con la organización.");
     }
 
     private void applyValues(CompetitionScore score, ScoreEntryRequest r) {
@@ -228,7 +245,7 @@ public class ScoreService {
     }
 
     private CompetitionEvent findEvent(Long id) {
-        return events.findById(id).orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + id));
+        return events.lockEvent(id).orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + id));
     }
 
     private CompetitionAthlete findAthlete(Long id) {
@@ -269,7 +286,7 @@ public class ScoreService {
                 e.getTiebreakType(), e.getTiebreakLabel(), s.getNotes(), s.getCreatedBy().getId(),
                 s.getCreatedBy().getRole(), s.getLastModifiedBy().getId(), s.getLastModifiedBy().getRole(),
                 id(s.getValidatedBy()), s.getValidatedAt(), id(s.getPublishedBy()), s.getPublishedAt(),
-                id(s.getLockedBy()), s.getLockedAt(), s.getRejectionReason(), s.getCreatedAt(), s.getUpdatedAt());
+                id(s.getLockedBy()), s.getLockedAt(), s.getRejectionReason(), s.getCreatedAt(), s.getUpdatedAt(), audits.revision(s.getId()));
     }
     private Long id(UserAccount user) { return user == null ? null : user.getId(); }
 }

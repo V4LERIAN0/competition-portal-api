@@ -1,5 +1,6 @@
 package com.wodnsivar.competitionportal.leaderboard.service;
 
+import com.wodnsivar.competitionportal.liftmas.LiftmasRules;
 import com.wodnsivar.competitionportal.athlete.entity.CompetitionAthlete;
 import com.wodnsivar.competitionportal.athlete.repository.CompetitionAthleteRepository;
 import com.wodnsivar.competitionportal.category.entity.CompetitionCategory;
@@ -161,12 +162,12 @@ public class EventRankingService {
         return List.copyOf(rows);
     }
 
-    LeaderboardStatus leaderboardStatus(Collection<CompetitionScore> scores) {
+    LeaderboardStatus leaderboardStatus(Collection<CompetitionScore> scores, boolean incomplete) {
         if (scores.isEmpty()) {
             return LeaderboardStatus.UNOFFICIAL;
         }
         if (scores.stream().allMatch(score -> score.getStatus() == ScoreStatus.LOCKED)) {
-            return LeaderboardStatus.FINAL;
+            return incomplete ? LeaderboardStatus.PUBLISHED : LeaderboardStatus.FINAL;
         }
         if (scores.stream().allMatch(score -> score.getStatus() == ScoreStatus.PUBLISHED
                 || score.getStatus() == ScoreStatus.LOCKED)) {
@@ -206,7 +207,8 @@ public class EventRankingService {
                 event.getScoreType(),
                 event.getRankingDirection(),
                 event.getWeightUnit(),
-                leaderboardStatus(scores),
+                leaderboardStatus(scores, LiftmasRules.SLUG.equals(competition.getSlug())
+                        && categoryBoards.stream().flatMap(c -> c.rows().stream()).anyMatch(row -> row.rank() == null)),
                 latestUpdate(event, scores),
                 categoryBoards
         );
